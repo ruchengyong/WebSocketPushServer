@@ -1,0 +1,165 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket测试</title>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        .status { padding: 10px; margin: 10px 0; }
+        .connected { background: lightgreen; }
+        .disconnected { background: lightcoral; }
+        .log { border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: auto; }
+        .log-entry { margin: 5px 0; font-family: monospace; }
+        .input-group { margin: 10px 0; }
+        input { width: 300px; padding: 5px; }
+        button { padding: 5px 15px; }
+    </style>
+</head>
+<body>
+    <h1>WebSocket测试客户端</h1>
+    
+    <div class="input-group">
+        <input type="text" id="serverUrl" value="ws://localhost:5000/ws">
+        <button onclick="connect()">连接</button>
+        <button onclick="disconnect()">断开</button>
+    </div>
+    
+    <div id="status" class="status disconnected">未连接</div>
+    
+    <div class="input-group">
+        <input type="text" id="messageInput" placeholder="输入消息">
+        <button onclick="sendEcho()">发送Echo</button>
+        <button onclick="sendBroadcast()">发送广播</button>
+    </div>
+    
+    <div class="input-group">
+        <input type="text" id="privateInput" placeholder="私聊消息">
+        <input type="text" id="privateTo" placeholder="收件人ID" style="width: 100px;">
+        <button onclick="sendPrivate()">发送私聊</button>
+    </div>
+    
+    <div class="log" id="log"></div>
+    
+    <script>
+		if(location.protocol=="https"){
+			document.getElementById("serverUrl").value="wss://"+location.host+"/ws"
+		}else{
+			document.getElementById("serverUrl").value="ws://"+location.host+"/ws"
+		}
+		
+        let ws = null;
+		var rnd = Math.floor(Math.random() * 1000);
+        let userId = 'user_' + rnd;
+		let userName = 'name_' + rnd;
+        
+        function log(text, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.style.color = type === 'error' ? 'red' : type === 'success' ? 'green' : 'black';
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+        
+        function updateStatus(connected) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = connected ? '已连接' : '未连接';
+            statusDiv.className = 'status ' + (connected ? 'connected' : 'disconnected');
+        }
+        
+        function connect() {
+            const url = document.getElementById('serverUrl').value;
+            
+            try {
+                ws = new WebSocket(url);
+                
+                ws.onopen = () => {
+                    updateStatus(true);
+                    log('连接到服务器成功', 'success');
+                    
+                    // 发送连接消息
+                    ws.send(JSON.stringify({
+                        type: 'connect',
+                        data: userName,
+                        from: userId,
+                        timestamp: Date.now()
+                    }));
+                };
+                
+                ws.onmessage = (event) => {
+                    const message = JSON.parse(event.data);
+                    log(`收到消息 [${message.type}]: ${message.data}`, 'info');
+                };
+                
+                ws.onerror = (error) => {
+                    log('连接错误: ' + error, 'error');
+                };
+                
+                ws.onclose = () => {
+                    updateStatus(false);
+                    log('连接已关闭,1秒后重新连接', 'info');
+					setTimeout(() => connect(), 1000);
+                };
+                
+            } catch (error) {
+                log('连接失败: ' + error, 'error');
+            }
+        }
+        
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+        
+        function sendMessage(message) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                message.from = userId;
+                message.timestamp = Date.now();
+                ws.send(JSON.stringify(message));
+                log(`发送消息 [${message.type}]: ${message.data}`, 'info');
+                return true;
+            } else {
+                log('未连接到服务器', 'error');
+                return false;
+            }
+        }
+        
+        function sendEcho() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            if (text) {
+                sendMessage({ type: 'echo', data: text });
+                input.value = '';
+            }
+        }
+        
+        function sendBroadcast() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            if (text) {
+                sendMessage({ type: 'broadcast', data: text });
+                input.value = '';
+            }
+        }
+        
+        function sendPrivate() {
+            const input = document.getElementById('privateInput');
+            const toInput = document.getElementById('privateTo');
+            const text = input.value.trim();
+            const to = toInput.value.trim();
+            if (text && to) {
+                sendMessage({ type: 'private', data: text, to: to });
+                input.value = '';
+            }
+        }
+        
+        // 页面加载后自动连接
+        window.onload = () => {
+            log('用户ID: ' + userId);
+            setTimeout(() => connect(), 1000);
+        };
+    </script>
+</body>
+</html>
